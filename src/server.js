@@ -5,7 +5,7 @@ const cors = require('cors');
 const { Server } = require('socket.io');
 
 const { db, getSettings } = require('./db');
-const { calculateDeliveryPricing } = require('./geo');
+const { haversineKm, calculateDeliveryPricing } = require('./geo');
 const {
   clearOfferTimer,
   findNearestAvailableCourier,
@@ -399,7 +399,7 @@ app.post('/api/deliveries/:id/assign', (req, res) => {
 
 app.patch('/api/deliveries/:id/status', (req, res) => {
   const deliveryId = Number(req.params.id);
-  const { status } = req.body;
+  const { status, lat, lng } = req.body;
   const allowed = ['PICKED_UP', 'DELIVERED', 'CANCELLED'];
   if (!allowed.includes(status)) {
     return res.status(400).json({ error: 'Status inválido.' });
@@ -407,6 +407,28 @@ app.patch('/api/deliveries/:id/status', (req, res) => {
 
   const delivery = db.prepare('SELECT * FROM deliveries WHERE id = ?').get(deliveryId);
   if (!delivery) return res.status(404).json({ error: 'Entrega não encontrada.' });
+
+  // 30-meter geofence validation for PICKED_UP and DELIVERED
+  if (status === 'PICKED_UP' || status === 'DELIVERED') {
+    const courier = delivery.courier_id
+      ? db.prepare('SELECT lat, lng FROM couriers WHERE id = ?').get(delivery.courier_id)
+      : null;
+    const cLat = lat != null ? Number(lat) : courier?.lat;
+    const cLng = lng != null ? Number(lng) : courier?.lng;
+    const targetLat = status === 'PICKED_UP' ? delivery.pickup_lat : delivery.dropoff_lat;
+    const targetLng = status === 'PICKED_UP' ? delivery.pickup_lng : delivery.dropoff_lng;
+    const distMeters = Math.round(haversineKm(cLat, cLng, targetLat, targetLng) * 1000);
+
+    if (!Number.isFinite(distMeters) || distMeters > 30) {
+      return res.status(403).json({
+        error:
+          status === 'PICKED_UP'
+            ? `Aproxime-se do local de retirada (distância atual: ${distMeters}m, máximo permitido: 30m).`
+            : `Aproxime-se do local de entrega (distância atual: ${distMeters}m, máximo permitido: 30m).`,
+        distanceMeters: distMeters,
+      });
+    }
+  }
 
   clearOfferTimer(deliveryId);
   const now = new Date().toISOString();

@@ -110,20 +110,30 @@
     let deliveries = [];
 
     function statusColor(status) {
-      if (status === 'ONLINE') return '#10b981';
-      if (status === 'BUSY') return '#f59e0b';
+      if (status === 'ONLINE') return '#34d399';
+      if (status === 'BUSY') return '#fbbf24';
       return '#64748b';
+    }
+
+    function motoIcon(color, label) {
+      return L.divIcon({
+        className: 'moto-marker',
+        html: `<div style="display:flex;flex-direction:column;align-items:center;">
+          <div style="background:${color};width:34px;height:34px;border-radius:50%;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#090e1a" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
+          </div>
+          <span style="margin-top:2px;background:rgba(9,14,26,0.85);color:#f8fafc;font-size:10px;font-weight:700;padding:1px 5px;border-radius:6px;white-space:nowrap;border:1px solid rgba(255,255,255,0.2);">${label}</span>
+        </div>`,
+        iconSize: [44, 48],
+        iconAnchor: [22, 17],
+      });
     }
 
     function renderCourierMarkers() {
       for (const c of couriers) {
         if (c.lat == null || c.lng == null) continue;
         const color = statusColor(c.status);
-        const icon = L.divIcon({
-          className: '',
-          html: `<div style="background:${color};width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.5)"></div>`,
-          iconSize: [18, 18],
-        });
+        const icon = motoIcon(color, c.name.split(' ')[0]);
         if (courierMarkers.has(c.id)) {
           const m = courierMarkers.get(c.id);
           m.setLatLng([c.lat, c.lng]);

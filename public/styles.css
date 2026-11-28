@@ -293,6 +293,11 @@ a.card:hover {
   filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
 }
 
+/* Smooth fluid glide for motorcycle markers */
+.leaflet-marker-icon.moto-marker {
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* Liquid Pill Buttons */
 .btn {
   display: inline-flex;

@@ -81,7 +81,7 @@ async function runTests() {
     const secondCourierId = afterReject.offered_courier_id;
     console.log(`✓ Rejection cascaded to next nearest courier #${secondCourierId}`);
 
-    // 5. Accept -> Picked Up -> Delivered
+    // 5. Accept -> Geofence check -> Picked Up -> Geofence check -> Delivered
     const acceptRes = await fetch(`${BASE_URL}/api/deliveries/${delivery.id}/accept`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -91,20 +91,38 @@ async function runTests() {
     const accepted = await acceptRes.json();
     assert.equal(accepted.status, 'ACCEPTED');
 
+    // Should reject PICKED_UP when far (> 30m)
+    const farPickRes = await fetch(`${BASE_URL}/api/deliveries/${delivery.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'PICKED_UP', lat: -29.62, lng: -52.21 }),
+    });
+    assert.equal(farPickRes.status, 403);
+
+    // Should allow PICKED_UP within 30m of pickup
     const pickedRes = await fetch(`${BASE_URL}/api/deliveries/${delivery.id}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'PICKED_UP' }),
+      body: JSON.stringify({ status: 'PICKED_UP', lat: est.lat, lng: est.lng }),
     });
     assert.equal((await pickedRes.json()).status, 'PICKED_UP');
 
+    // Should reject DELIVERED when far (> 30m)
+    const farDeliverRes = await fetch(`${BASE_URL}/api/deliveries/${delivery.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'DELIVERED', lat: est.lat, lng: est.lng }),
+    });
+    assert.equal(farDeliverRes.status, 403);
+
+    // Should allow DELIVERED within 30m of dropoff
     const deliveredRes = await fetch(`${BASE_URL}/api/deliveries/${delivery.id}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'DELIVERED' }),
+      body: JSON.stringify({ status: 'DELIVERED', lat: -23.571, lng: -46.648 }),
     });
     assert.equal((await deliveredRes.json()).status, 'DELIVERED');
-    console.log('✓ Full delivery lifecycle (ACCEPTED -> PICKED_UP -> DELIVERED) verified');
+    console.log('✓ Full delivery lifecycle with 30m geofence validation verified');
   } finally {
     proc.kill();
   }

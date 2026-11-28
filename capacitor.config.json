@@ -3,8 +3,8 @@
   "appName": "Foca Entregas",
   "webDir": "public",
   "server": {
-    "url": "http://192.168.1.152:3000/motoboy",
-    "cleartext": true
+    "url": "https://foca-entregas.onrender.com/motoboy",
+    "cleartext": false
   },
   "android": {
     "allowMixedContent": true

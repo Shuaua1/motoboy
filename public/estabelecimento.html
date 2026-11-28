@@ -215,10 +215,43 @@
       });
     }
 
+    function motoIcon(label) {
+      return L.divIcon({
+        className: 'moto-marker',
+        html: `<div style="display:flex;flex-direction:column;align-items:center;">
+          <div style="background:#fbbf24;width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#090e1a" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
+          </div>
+          <span style="margin-top:2px;background:rgba(9,14,26,0.85);color:#fde68a;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;white-space:nowrap;border:1px solid rgba(251,191,36,0.4);">${label}</span>
+        </div>`,
+        iconSize: [44, 48],
+        iconAnchor: [22, 17],
+      });
+    }
+
+    function upsertCourierMarker(id, name, lat, lng) {
+      if (!map || lat == null || lng == null) return;
+      if (courierMarkers.has(id)) {
+        courierMarkers.get(id).setLatLng([lat, lng]);
+      } else {
+        courierMarkers.set(
+          id,
+          L.marker([lat, lng], { icon: motoIcon(name || 'Motoboy') })
+            .addTo(map)
+            .bindPopup(`Motoboy: ${name}`)
+        );
+      }
+    }
+
     async function loadDeliveries() {
       const res = await fetch(`/api/deliveries?establishmentId=${currentEst.id}`);
       myDeliveries = await res.json();
       renderMyDeliveries();
+      for (const d of myDeliveries) {
+        if (['ACCEPTED', 'PICKED_UP'].includes(d.status) && d.courier_id && d.courier_lat != null) {
+          upsertCourierMarker(d.courier_id, d.courier_name, d.courier_lat, d.courier_lng);
+        }
+      }
     }
 
     function enterApp(est) {
@@ -289,6 +322,12 @@
       if (idx >= 0) myDeliveries[idx] = d;
       else myDeliveries.unshift(d);
       renderMyDeliveries();
+      if (['ACCEPTED', 'PICKED_UP'].includes(d.status) && d.courier_id && d.courier_lat != null) {
+        upsertCourierMarker(d.courier_id, d.courier_name, d.courier_lat, d.courier_lng);
+      } else if (['DELIVERED', 'CANCELLED'].includes(d.status) && d.courier_id && courierMarkers.has(d.courier_id)) {
+        map.removeLayer(courierMarkers.get(d.courier_id));
+        courierMarkers.delete(d.courier_id);
+      }
     });
 
     socket.on('courier:location', (c) => {
@@ -297,16 +336,7 @@
         myDeliveries.filter((d) => ['ACCEPTED', 'PICKED_UP'].includes(d.status)).map((d) => d.courier_id)
       );
       if (!activeCourierIds.has(c.id)) return;
-      const icon = L.divIcon({
-        className: '',
-        html: `<div style="background:#f59e0b;width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.5)"></div>`,
-        iconSize: [18, 18],
-      });
-      if (courierMarkers.has(c.id)) {
-        courierMarkers.get(c.id).setLatLng([c.lat, c.lng]);
-      } else {
-        courierMarkers.set(c.id, L.marker([c.lat, c.lng], { icon }).addTo(map).bindPopup(`Motoboy: ${c.name}`));
-      }
+      upsertCourierMarker(c.id, c.name, c.lat, c.lng);
     });
 
     const saved = localStorage.getItem('est_session');
