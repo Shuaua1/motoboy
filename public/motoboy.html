@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>App do Motoboy — Foca Entregas</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#38bdf8" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
+      </span>
+      Foca Entregas — Motoboy <span class="live-dot" title="Online"></span>
+    </div>
+    <span class="badge badge-ONLINE" id="gps-badge">GPS</span>
+  </header>
+
+  <main class="container" style="max-width: 900px;">
+    <div class="card" style="margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <label class="muted">Motoboy:</label>
+          <select id="courier-select" class="form-control" style="width: auto;"></select>
+          <span id="courier-status-badge" class="badge badge-OFFLINE">OFFLINE</span>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="btn-toggle-status" class="btn btn-success btn-sm" onclick="toggleOnline()">Ficar Online</button>
+          <button id="btn-gps" class="btn btn-ghost btn-sm" onclick="toggleRealGps()">GPS Real: OFF</button>
+        </div>
+      </div>
+      <p class="muted" style="margin-top: 8px;">
+        Dica: clique em qualquer ponto do mapa abaixo para atualizar sua posição em tempo real (ou ative o GPS Real).
+      </p>
+    </div>
+
+    <div id="active-delivery-card" class="card" style="display: none; margin-bottom: 16px; border-color: var(--primary);"></div>
+
+    <div id="map" class="map-box" style="height: 440px;"></div>
+  </main>
+
+  <div id="offer-modal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <h2 style="margin: 0;">Nova Entrega Disponível!</h2>
+        <span class="badge badge-BUSY" id="offer-timer">20s</span>
+      </div>
+      <div id="offer-body" style="margin-bottom: 16px;"></div>
+      <div style="display: flex; gap: 10px;">
+        <button class="btn btn-success" style="flex: 1;" onclick="respondOffer(true)">Aceitar</button>
+        <button class="btn btn-danger" style="flex: 1;" onclick="respondOffer(false)">Recusar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const map = L.map('map').setView([-29.6064, -52.1922], 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap',
+      maxZoom: 19,
+    }).addTo(map);
+
+    let couriers = [];
+    let currentCourier = null;
+    let myMarker = null;
+    let routeGroup = null;
+    let gpsWatchId = null;
+    let currentOffer = null;
+    let offerCountdown = null;
+    const socket = io();
+
+    function updateCourierMarker() {
+      if (!currentCourier || currentCourier.lat == null) return;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="background:#10b981;width:20px;height:20px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.6)"></div>`,
+        iconSize: [20, 20],
+      });
+      if (myMarker) {
+        myMarker.setLatLng([currentCourier.lat, currentCourier.lng]);
+      } else {
+        myMarker = L.marker([currentCourier.lat, currentCourier.lng], { icon }).addTo(map).bindPopup('Minha Posição');
+      }
+      map.setView([currentCourier.lat, currentCourier.lng]);
+    }
+
+    function updateStatusUI() {
+      if (!currentCourier) return;
+      const badge = document.getElementById('courier-status-badge');
+      badge.textContent = currentCourier.status;
+      badge.className = `badge badge-${currentCourier.status}`;
+      const btn = document.getElementById('btn-toggle-status');
+      if (currentCourier.status === 'OFFLINE') {
+        btn.textContent = 'Ficar Online';
+        btn.className = 'btn btn-success btn-sm';
+      } else if (currentCourier.status === 'ONLINE') {
+        btn.textContent = 'Ficar Offline';
+        btn.className = 'btn btn-danger btn-sm';
+      } else {
+        btn.textContent = 'Em Entrega';
+        btn.className = 'btn btn-warning btn-sm';
+      }
+    }
+
+    async function selectCourier(id) {
+      currentCourier = couriers.find((c) => c.id === Number(id));
+      if (!currentCourier) return;
+      socket.emit('join', { role: 'courier', id: currentCourier.id });
+      updateStatusUI();
+      updateCourierMarker();
+      loadActiveDelivery();
+    }
+
+    async function toggleOnline() {
+      if (!currentCourier || currentCourier.status === 'BUSY') return;
+      const nextStatus = currentCourier.status === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
+      const res = await fetch(`/api/couriers/${currentCourier.id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      currentCourier = await res.json();
+      updateStatusUI();
+    }
+
+    function sendLocation(lat, lng) {
+      if (!currentCourier) return;
+      currentCourier.lat = lat;
+      currentCourier.lng = lng;
+      updateCourierMarker();
+      socket.emit('courier:location', { courierId: currentCourier.id, lat, lng });
+    }
+
+    async function toggleRealGps() {
+      const btn = document.getElementById('btn-gps');
+      const capGeo = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
+
+      if (gpsWatchId != null) {
+        if (capGeo) {
+          await capGeo.clearWatch({ id: gpsWatchId });
+        } else {
+          navigator.geolocation.clearWatch(gpsWatchId);
+        }
+        gpsWatchId = null;
+        btn.textContent = 'GPS Real: OFF';
+        return;
+      }
+
+      if (capGeo) {
+        try {
+          await capGeo.requestPermissions();
+          gpsWatchId = await capGeo.watchPosition(
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+            (pos, err) => {
+              if (err) {
+                alert('Erro no GPS nativo: ' + (err.message || JSON.stringify(err)));
+                return;
+              }
+              if (pos && pos.coords) {
+                sendLocation(pos.coords.latitude, pos.coords.longitude);
+              }
+            }
+          );
+          btn.textContent = 'GPS Real: ON';
+        } catch (err) {
+          alert('Erro ao ativar GPS nativo: ' + (err.message || err));
+        }
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        alert('Geolocalização não suportada neste navegador.');
+        return;
+      }
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => sendLocation(pos.coords.latitude, pos.coords.longitude),
+        (err) => alert('Erro no GPS: ' + err.message),
+        { enableHighAccuracy: true }
+      );
+      btn.textContent = 'GPS Real: ON';
+    }
+
+    map.on('click', (e) => {
+      sendLocation(e.latlng.lat, e.latlng.lng);
+    });
+
+    async function loadActiveDelivery() {
+      if (!currentCourier) return;
+      const res = await fetch(`/api/deliveries?courierId=${currentCourier.id}`);
+      const list = await res.json();
+      const active = list.find((d) => ['ACCEPTED', 'PICKED_UP'].includes(d.status));
+      renderActiveDelivery(active || null);
+    }
+
+    function renderActiveDelivery(d) {
+      const card = document.getElementById('active-delivery-card');
+      if (routeGroup) {
+        map.removeLayer(routeGroup);
+        routeGroup = null;
+      }
+      if (!d) {
+        card.style.display = 'none';
+        return;
+      }
+      card.style.display = 'block';
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h3>Entrega Ativa #${d.id}</h3>
+          <span class="badge badge-${d.status}">${d.status}</span>
+        </div>
+        <div><strong>Estabelecimento:</strong> ${d.establishment_name}</div>
+        <div class="muted">Item: ${d.item_description}</div>
+        <div class="muted">Retirar em: ${d.pickup_address}</div>
+        <div class="muted">Entregar em: ${d.dropoff_address}</div>
+        <div style="margin: 10px 0;"><strong>Valor: R$ ${Number(d.total_price).toFixed(2)}</strong> (${d.total_distance_km} km)</div>
+        <div style="display:flex;gap:10px;">
+          ${
+            d.status === 'ACCEPTED'
+              ? `<button class="btn btn-warning" onclick="updateDeliveryStage(${d.id}, 'PICKED_UP')">Confirmar Coleta (Em Rota)</button>`
+              : `<button class="btn btn-success" onclick="updateDeliveryStage(${d.id}, 'DELIVERED')">Finalizar Entrega</button>`
+          }
+        </div>
+      `;
+
+      routeGroup = L.layerGroup().addTo(map);
+      L.marker([d.pickup_lat, d.pickup_lng]).bindPopup('Retirada').addTo(routeGroup);
+      L.marker([d.dropoff_lat, d.dropoff_lng]).bindPopup('Entrega').addTo(routeGroup);
+      L.polyline(
+        [
+          [d.pickup_lat, d.pickup_lng],
+          [d.dropoff_lat, d.dropoff_lng],
+        ],
+        { color: '#3b82f6', weight: 4 }
+      ).addTo(routeGroup);
+    }
+
+    async function updateDeliveryStage(id, status) {
+      const res = await fetch(`/api/deliveries/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const updated = await res.json();
+      renderActiveDelivery(status === 'DELIVERED' ? null : updated);
+      if (status === 'DELIVERED') {
+        currentCourier.status = 'ONLINE';
+        updateStatusUI();
+      }
+    }
+
+    function openOfferModal(payload) {
+      currentOffer = payload.delivery;
+      let remaining = payload.timeoutSec;
+      document.getElementById('offer-timer').textContent = `${remaining}s`;
+      document.getElementById('offer-body').innerHTML = `
+        <div><strong>Estabelecimento:</strong> ${currentOffer.establishment_name}</div>
+        <div class="muted">Item: ${currentOffer.item_description}</div>
+        <div class="muted">Retirada: ${currentOffer.pickup_address}</div>
+        <div class="muted">Entrega: ${currentOffer.dropoff_address}</div>
+        <div style="margin-top:8px;font-size:1.1rem;">
+          <strong>Ganho: R$ ${Number(currentOffer.total_price).toFixed(2)}</strong>
+          <span class="muted">(${currentOffer.total_distance_km} km total)</span>
+        </div>
+      `;
+      document.getElementById('offer-modal').classList.add('open');
+
+      clearInterval(offerCountdown);
+      offerCountdown = setInterval(() => {
+        remaining -= 1;
+        document.getElementById('offer-timer').textContent = `${Math.max(0, remaining)}s`;
+        if (remaining <= 0) closeOfferModal();
+      }, 1000);
+    }
+
+    function closeOfferModal() {
+      clearInterval(offerCountdown);
+      document.getElementById('offer-modal').classList.remove('open');
+      currentOffer = null;
+    }
+
+    async function respondOffer(accept) {
+      if (!currentOffer || !currentCourier) return;
+      const endpoint = accept ? 'accept' : 'reject';
+      const res = await fetch(`/api/deliveries/${currentOffer.id}/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ courierId: currentCourier.id }),
+      });
+      closeOfferModal();
+      if (accept && res.ok) {
+        const updated = await res.json();
+        currentCourier.status = 'BUSY';
+        updateStatusUI();
+        renderActiveDelivery(updated);
+      }
+    }
+
+    socket.on('delivery:offer', (payload) => {
+      openOfferModal(payload);
+    });
+
+    socket.on('delivery:offer_expired', () => {
+      closeOfferModal();
+    });
+
+    socket.on('delivery:updated', (d) => {
+      if (currentCourier && d.courier_id === currentCourier.id) {
+        renderActiveDelivery(['ACCEPTED', 'PICKED_UP'].includes(d.status) ? d : null);
+      }
+    });
+
+    socket.on('courier:updated', (c) => {
+      if (currentCourier && c.id === currentCourier.id) {
+        currentCourier = c;
+        updateStatusUI();
+      }
+    });
+
+    async function init() {
+      const res = await fetch('/api/couriers');
+      couriers = await res.json();
+      const sel = document.getElementById('courier-select');
+      sel.innerHTML = couriers.map((c) => `<option value="${c.id}">${c.name} (${c.plate})</option>`).join('');
+      sel.addEventListener('change', (e) => selectCourier(e.target.value));
+      if (couriers.length > 0) {
+        selectCourier(couriers[0].id);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "Foca Entregas — Motoboy",
+  "short_name": "Foca Motoboy",
+  "start_url": "/motoboy",
+  "display": "standalone",
+  "background_color": "#050a14",
+  "theme_color": "#38bdf8",
+  "orientation": "portrait"
+}

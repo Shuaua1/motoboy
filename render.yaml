@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: foca-entregas
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node src/server.js
+    envVars:
+      - key: NODE_VERSION
+        value: 24.21.0

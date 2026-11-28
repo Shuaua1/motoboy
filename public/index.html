@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foca Entregas — Sistema de Entregas</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
+      </span>
+      Foca Entregas
+    </div>
+    <nav class="nav-links">
+      <a class="nav-link" href="/admin">Painel Admin</a>
+      <a class="nav-link" href="/estabelecimento">Portal Estabelecimento</a>
+      <a class="nav-link" href="/motoboy">App Motoboy</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="card" style="margin-bottom: 24px; padding: 28px; background: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.9));">
+      <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+        <span class="live-dot"></span>
+        <span class="muted" style="font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.75rem;">Operação em Tempo Real</span>
+      </div>
+      <h1 style="font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 8px;">
+        Gestão Inteligente de Entregas e Motoboys
+      </h1>
+      <p class="muted" style="max-width: 740px;">
+        Rastreamento ao vivo no mapa, despacho automático para o motoboy mais próximo e cálculo dinâmico de frete:
+        <strong>R$ 7,00 base mínima + R$ 1,50/km rodado</strong> (ajustável no Painel Admin).
+      </p>
+    </div>
+
+    <div class="grid-3">
+      <a class="card" href="/admin" style="display: flex; flex-direction: column; justify-content: space-between;">
+        <div>
+          <h3>1. Painel Administrativo</h3>
+          <p class="muted" style="margin-bottom: 18px;">
+            Mapa visual em tempo real com todos os motoboys, entregas ativas, despacho manual e configuração de tarifas.
+          </p>
+        </div>
+        <span class="btn">Abrir Painel Admin →</span>
+      </a>
+
+      <a class="card" href="/estabelecimento" style="display: flex; flex-direction: column; justify-content: space-between;">
+        <div>
+          <h3>2. Portal do Estabelecimento</h3>
+          <p class="muted" style="margin-bottom: 18px;">
+            Login de lojas e restaurantes para solicitar motoboy com retirada, entrega, cálculo de frete e rastreio ao vivo.
+            <br /><br />Demo: <code>pizzaria@demo.com</code> / <code>123456</code>
+          </p>
+        </div>
+        <span class="btn btn-success">Abrir Portal Estabelecimento →</span>
+      </a>
+
+      <a class="card" href="/motoboy" style="display: flex; flex-direction: column; justify-content: space-between;">
+        <div>
+          <h3>3. App do Motoboy</h3>
+          <p class="muted" style="margin-bottom: 18px;">
+            Interface mobile para o entregador ficar Online, compartilhar GPS em tempo real, aceitar chamadas e atualizar entregas.
+          </p>
+        </div>
+        <span class="btn btn-warning">Abrir App Motoboy →</span>
+      </a>
+    </div>
+  </main>
+</body>
+</html>

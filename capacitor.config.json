@@ -1,0 +1,12 @@
+{
+  "appId": "com.focaentregas.app",
+  "appName": "Foca Entregas",
+  "webDir": "public",
+  "server": {
+    "url": "http://192.168.1.152:3000/motoboy",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

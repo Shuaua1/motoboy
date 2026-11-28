@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal do Estabelecimento — Foca Entregas</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
+      </span>
+      Foca Entregas — Estabelecimento
+    </div>
+    <nav class="nav-links">
+      <a class="nav-link" href="/admin">Painel Admin</a>
+      <a class="nav-link active" href="/estabelecimento">Portal Estabelecimento</a>
+      <a class="nav-link" href="/motoboy">App Motoboy</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="auth-section" class="card" style="max-width: 460px; margin: 40px auto;">
+      <h2>Acesso do Estabelecimento</h2>
+      <p class="muted" style="margin-bottom: 14px;">
+        Demo: <code>pizzaria@demo.com</code> ou <code>farmacia@demo.com</code> (senha: <code>123456</code>)
+      </p>
+      <form id="login-form">
+        <div class="form-group">
+          <label>E-mail</label>
+          <input class="form-control" type="email" id="login-email" value="pizzaria@demo.com" required />
+        </div>
+        <div class="form-group">
+          <label>Senha</label>
+          <input class="form-control" type="password" id="login-password" value="123456" required />
+        </div>
+        <button class="btn" type="submit" style="width: 100%;">Entrar</button>
+      </form>
+    </div>
+
+    <div id="app-section" style="display: none;">
+      <div class="card" style="margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <div>
+          <h2 id="est-name" style="margin-bottom: 2px;"></h2>
+          <div class="muted" id="est-address"></div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="logout()">Sair</button>
+      </div>
+
+      <div class="grid-2">
+        <div style="display: flex; flex-direction: column; gap: 16px;">
+          <div class="card">
+            <h3>Solicitar Motoboy</h3>
+            <p class="muted" style="margin-bottom: 10px;">
+              Clique no mapa para definir o <strong>destino da entrega</strong> (ou altere o modo abaixo).
+            </p>
+            <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+              <button type="button" id="mode-dropoff" class="btn btn-sm" onclick="setMapMode('dropoff')">Marcar Entrega</button>
+              <button type="button" id="mode-pickup" class="btn btn-ghost btn-sm" onclick="setMapMode('pickup')">Alterar Retirada</button>
+            </div>
+            <form id="order-form">
+              <div class="form-group">
+                <label>Descrição do Item / Pedido</label>
+                <input class="form-control" id="item-desc" placeholder="Ex: Pizza Grande + Refrigerante" required />
+              </div>
+              <div class="form-group">
+                <label>Local de Retirada</label>
+                <input class="form-control" id="pickup-address" required />
+              </div>
+              <div class="form-group">
+                <label>Local de Entrega</label>
+                <input class="form-control" id="dropoff-address" placeholder="Clique no mapa ou digite o endereço" required />
+              </div>
+
+              <div id="estimate-box" class="list-item" style="display: none;">
+                <div><strong>Estimativa:</strong> <span id="est-price">R$ 0,00</span></div>
+                <div class="muted" id="est-details"></div>
+              </div>
+
+              <button class="btn btn-success" type="submit" style="width: 100%;">Solicitar Motoboy Agora</button>
+            </form>
+          </div>
+
+          <div class="card" style="max-height: 360px; overflow-y: auto;">
+            <h3>Meus Pedidos</h3>
+            <div id="my-deliveries"></div>
+          </div>
+        </div>
+
+        <div id="map" class="map-box" style="height: 640px;"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    let currentEst = null;
+    let map = null;
+    let mapMode = 'dropoff';
+    let pickupCoords = null;
+    let dropoffCoords = null;
+    let pickupMarker = null;
+    let dropoffMarker = null;
+    let routeLine = null;
+    const courierMarkers = new Map();
+    let myDeliveries = [];
+    const socket = io();
+
+    function setMapMode(mode) {
+      mapMode = mode;
+      document.getElementById('mode-dropoff').className = mode === 'dropoff' ? 'btn btn-sm' : 'btn btn-ghost btn-sm';
+      document.getElementById('mode-pickup').className = mode === 'pickup' ? 'btn btn-sm' : 'btn btn-ghost btn-sm';
+    }
+
+    function initMap() {
+      if (map) return;
+      map = L.map('map').setView([currentEst.lat, currentEst.lng], 14);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap',
+        maxZoom: 19,
+      }).addTo(map);
+
+      pickupCoords = { lat: currentEst.lat, lng: currentEst.lng };
+      pickupMarker = L.marker([pickupCoords.lat, pickupCoords.lng]).addTo(map).bindPopup('Ponto de Retirada').openPopup();
+
+      map.on('click', async (e) => {
+        const { lat, lng } = e.latlng;
+        if (mapMode === 'pickup') {
+          pickupCoords = { lat, lng };
+          pickupMarker.setLatLng([lat, lng]);
+          document.getElementById('pickup-address').value = `Ponto no Mapa (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        } else {
+          dropoffCoords = { lat, lng };
+          if (!dropoffMarker) {
+            dropoffMarker = L.marker([lat, lng]).addTo(map).bindPopup('Ponto de Entrega');
+          } else {
+            dropoffMarker.setLatLng([lat, lng]);
+          }
+          document.getElementById('dropoff-address').value = `Destino (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        }
+        updateRouteAndEstimate();
+      });
+    }
+
+    async function updateRouteAndEstimate() {
+      if (!pickupCoords || !dropoffCoords) return;
+      if (routeLine) map.removeLayer(routeLine);
+      routeLine = L.polyline(
+        [
+          [pickupCoords.lat, pickupCoords.lng],
+          [dropoffCoords.lat, dropoffCoords.lng],
+        ],
+        { color: '#3b82f6', dashArray: '6 6', weight: 3 }
+      ).addTo(map);
+
+      const res = await fetch('/api/deliveries/estimate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pickupLat: pickupCoords.lat,
+          pickupLng: pickupCoords.lng,
+          dropoffLat: dropoffCoords.lat,
+          dropoffLng: dropoffCoords.lng,
+        }),
+      });
+      const est = await res.json();
+      document.getElementById('estimate-box').style.display = 'block';
+      document.getElementById('est-price').textContent = `R$ ${Number(est.totalPrice).toFixed(2)}`;
+      document.getElementById('est-details').textContent =
+        `Distância total: ${est.totalDistanceKm} km (Base R$ ${est.baseFee.toFixed(2)} + R$ ${est.perKmRate.toFixed(2)}/km)` +
+        (est.nearestCourier
+          ? ` • Motoboy mais próximo: ${est.nearestCourier.name} (${est.nearestCourier.distanceKm} km)`
+          : ' • Nenhum motoboy online no momento');
+    }
+
+    function renderMyDeliveries() {
+      const el = document.getElementById('my-deliveries');
+      if (myDeliveries.length === 0) {
+        el.innerHTML = '<p class="muted">Nenhum pedido realizado ainda.</p>';
+        return;
+      }
+      el.innerHTML = myDeliveries
+        .map(
+          (d) => `
+          <div class="list-item">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <strong>Pedido #${d.id}</strong>
+              <span class="badge badge-${d.status}">${d.status}</span>
+            </div>
+            <div class="muted">${d.item_description}</div>
+            <div class="muted">Para: ${d.dropoff_address}</div>
+            <div style="margin-top:6px;">
+              <strong>R$ ${Number(d.total_price).toFixed(2)}</strong> • ${d.total_distance_km} km
+              ${d.courier_name ? `<br/><span class="muted">Motoboy: ${d.courier_name} (${d.courier_plate})</span>` : ''}
+            </div>
+            ${
+              d.status === 'SEARCHING' || d.status === 'NO_COURIER_AVAILABLE'
+                ? `<button class="btn btn-danger btn-sm" style="margin-top:8px;" onclick="cancelDelivery(${d.id})">Cancelar</button>`
+                : ''
+            }
+          </div>`
+        )
+        .join('');
+    }
+
+    async function cancelDelivery(id) {
+      await fetch(`/api/deliveries/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'CANCELLED' }),
+      });
+    }
+
+    async function loadDeliveries() {
+      const res = await fetch(`/api/deliveries?establishmentId=${currentEst.id}`);
+      myDeliveries = await res.json();
+      renderMyDeliveries();
+    }
+
+    function enterApp(est) {
+      currentEst = est;
+      localStorage.setItem('est_session', JSON.stringify(est));
+      document.getElementById('auth-section').style.display = 'none';
+      document.getElementById('app-section').style.display = 'block';
+      document.getElementById('est-name').textContent = est.name;
+      document.getElementById('est-address').textContent = est.address;
+      document.getElementById('pickup-address').value = est.address;
+
+      socket.emit('join', { role: 'establishment', id: est.id });
+      initMap();
+      loadDeliveries();
+    }
+
+    function logout() {
+      localStorage.removeItem('est_session');
+      location.reload();
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/establishments/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('login-email').value,
+          password: document.getElementById('login-password').value,
+        }),
+      });
+      if (!res.ok) {
+        alert('E-mail ou senha inválidos.');
+        return;
+      }
+      enterApp(await res.json());
+    });
+
+    document.getElementById('order-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!dropoffCoords) {
+        alert('Clique no mapa para escolher o ponto de entrega!');
+        return;
+      }
+      const res = await fetch('/api/deliveries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          establishmentId: currentEst.id,
+          itemDescription: document.getElementById('item-desc').value,
+          pickupAddress: document.getElementById('pickup-address').value,
+          pickupLat: pickupCoords.lat,
+          pickupLng: pickupCoords.lng,
+          dropoffAddress: document.getElementById('dropoff-address').value,
+          dropoffLat: dropoffCoords.lat,
+          dropoffLng: dropoffCoords.lng,
+        }),
+      });
+      if (res.ok) {
+        document.getElementById('item-desc').value = '';
+        loadDeliveries();
+      }
+    });
+
+    socket.on('delivery:updated', (d) => {
+      if (!currentEst || d.establishment_id !== currentEst.id) return;
+      const idx = myDeliveries.findIndex((x) => x.id === d.id);
+      if (idx >= 0) myDeliveries[idx] = d;
+      else myDeliveries.unshift(d);
+      renderMyDeliveries();
+    });
+
+    socket.on('courier:location', (c) => {
+      if (!map) return;
+      const activeCourierIds = new Set(
+        myDeliveries.filter((d) => ['ACCEPTED', 'PICKED_UP'].includes(d.status)).map((d) => d.courier_id)
+      );
+      if (!activeCourierIds.has(c.id)) return;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="background:#f59e0b;width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.5)"></div>`,
+        iconSize: [18, 18],
+      });
+      if (courierMarkers.has(c.id)) {
+        courierMarkers.get(c.id).setLatLng([c.lat, c.lng]);
+      } else {
+        courierMarkers.set(c.id, L.marker([c.lat, c.lng], { icon }).addTo(map).bindPopup(`Motoboy: ${c.name}`));
+      }
+    });
+
+    const saved = localStorage.getItem('est_session');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      fetch('/api/establishments')
+        .then((r) => r.json())
+        .then((list) => {
+          const fresh = list.find((e) => e.id === parsed.id) || parsed;
+          enterApp(fresh);
+        })
+        .catch(() => enterApp(parsed));
+    }
+  </script>
+</body>
+</html>
